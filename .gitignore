@@ -17,3 +17,7 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# ── Cloned third-party repos that live here for local reference ──
+# A nested git repo gets staged as an unfetchable gitlink by `git add -A`.
+langfuse/
