@@ -1,0 +1,19 @@
+# ── Secrets — the whole reason this backend exists ─────────────
+.env
+.env.*
+!.env.example
+*.key
+secrets/
+
+# ── Python ─────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# ── macOS / editors ────────────────────────────────────────────
+.DS_Store
+.vscode/
+.idea/

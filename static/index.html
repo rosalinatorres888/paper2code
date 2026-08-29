@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>paper2code</title>
+<style>
+:root{--bg:#0f1319;--card:#171d26;--line:#28313f;--ink:#e5eaf2;--dim:#8f9bad;
+      --accent:#4fb3c4;--warn:#d9963f;
+      --mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+     font:15px/1.6 system-ui,-apple-system,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--dim);margin:0 0 26px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:18px}
+label{display:block;font:500 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;
+      color:var(--dim);margin:0 0 7px}
+input,textarea,select{width:100%;background:#0f151d;border:1px solid var(--line);border-radius:7px;
+      padding:10px;color:var(--ink);font-family:var(--mono);font-size:13px}
+textarea{min-height:120px;resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-top:16px}
+button{background:var(--accent);color:#05232a;border:0;border-radius:7px;padding:11px 20px;
+       font-weight:600;cursor:pointer;font-size:14px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tab{background:transparent;color:var(--dim);border:1px solid var(--line);padding:7px 14px;font-weight:500}
+.tab[aria-selected=true]{background:var(--accent);color:#05232a;border-color:var(--accent)}
+pre{background:#0b0f15;border:1px solid var(--line);border-radius:8px;padding:16px;
+    overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.55;max-height:60vh}
+.src{font:12px/1.5 var(--mono);color:var(--dim);border-left:2px solid var(--accent);padding-left:10px;margin-bottom:14px}
+.gotcha{border-left:2px solid var(--warn);padding-left:10px;color:#f0cd9c;margin:6px 0}
+ol{padding-left:20px} li{margin:5px 0}
+.err{border-left:2px solid #e0685f;padding-left:12px;color:#f2ada6}
+.hide{display:none}
+</style></head><body><div class="wrap">
+
+<h1>paper2code</h1>
+<p class="sub">Paper → runnable implementation. The API key stays on the server; the abstract is fetched from arXiv, not recalled.</p>
+
+<div class="card">
+  <label for="url">arXiv URL or id</label>
+  <input id="url" placeholder="https://arxiv.org/abs/1706.03762" autocomplete="off">
+  <label for="txt" style="margin-top:16px">…or paste abstract / algorithm text</label>
+  <textarea id="txt" placeholder="Paste here for papers not on arXiv. Use one input or the other."></textarea>
+  <div class="row">
+    <div><label for="fw">Framework</label><select id="fw">
+      <option value="pytorch">PyTorch</option><option value="numpy">NumPy / SciPy</option>
+      <option value="jax">JAX</option><option value="sklearn">scikit-learn</option></select></div>
+    <div><label for="st">Style</label><select id="st">
+      <option value="annotated">Heavily annotated</option><option value="production">Clean production</option>
+      <option value="notebook">Notebook-ready</option></select></div>
+    <div><label for="tt">Tests</label><select id="tt">
+      <option value="yes">Include pytest file</option><option value="no">Skip tests</option></select></div>
+  </div>
+  <div style="margin-top:18px"><button id="go">Generate</button>
+    <span id="status" style="color:var(--dim);margin-left:12px;font-size:13px"></span></div>
+</div>
+
+<div id="out" class="card hide">
+  <div id="src" class="src"></div>
+  <div class="tabs">
+    <button class="tab" data-t="summary" aria-selected="true">Summary</button>
+    <button class="tab" data-t="algorithm" aria-selected="false">Algorithm</button>
+    <button class="tab" data-t="code" aria-selected="false">Code</button>
+    <button class="tab" data-t="tests" aria-selected="false">Tests</button>
+  </div>
+  <div id="panel"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let result = null, tab = "summary";
+const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+function render(){
+  if(!result) return;
+  const p = $("panel");
+  if(tab === "summary"){
+    p.innerHTML = `<p>${esc(result.summary)}</p>
+      <p><b>Key contribution.</b> ${esc(result.key_contribution)}</p>
+      <h3 style="font-size:15px;margin:18px 0 6px">Implementation gotchas</h3>
+      ${result.gotchas.map(g => `<div class="gotcha">${esc(g)}</div>`).join("") || "<p>None reported.</p>"}`;
+  } else if(tab === "algorithm"){
+    p.innerHTML = `<ol>${result.algorithm_steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>`;
+  } else if(tab === "code"){
+    p.innerHTML = `<p style="font-family:var(--mono);font-size:12px;color:var(--dim)">${esc(result.filename)}</p>
+      <pre>${esc(result.code)}</pre>`;
+  } else {
+    p.innerHTML = result.tests ? `<pre>${esc(result.tests)}</pre>`
+                               : "<p style='color:var(--dim)'>No tests requested.</p>";
+  }
+}
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  tab = b.dataset.t;
+  document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", String(x === b)));
+  render();
+});
+
+$("go").onclick = async () => {
+  const url = $("url").value.trim(), txt = $("txt").value.trim();
+  if(!!url === !!txt){ $("status").textContent = "Provide exactly one: a URL or pasted text."; return; }
+  $("go").disabled = true;
+  $("status").textContent = "Fetching paper and generating… this can take a minute.";
+  $("out").classList.add("hide");
+  try{
+    const r = await fetch("/api/extract", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        arxiv_url: url || null, raw_text: txt || null,
+        framework: $("fw").value, style: $("st").value,
+        include_tests: $("tt").value === "yes",
+      }),
+    });
+    const body = await r.json();
+    if(!r.ok) throw new Error(body.detail || `HTTP ${r.status}`);
+    result = body;
+    $("src").textContent = result.source.kind === "arxiv"
+      ? `Grounded in the arXiv abstract of “${result.source.title}” — ${result.source.url}`
+      : "Grounded in the text you pasted.";
+    $("out").classList.remove("hide");
+    $("status").textContent = "";
+    render();
+  }catch(e){
+    $("status").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  }finally{ $("go").disabled = false; }
+};
+</script></div></body></html>
