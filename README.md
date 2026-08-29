@@ -37,11 +37,21 @@ system prompt requires unverified recall to be flagged in `gotchas`.
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-cp .env.example .env        # then add your key
-python3 -m uvicorn app.main:app --reload --port 8000
+cp .env.example .env        # then EDIT it — put your real key in
+python3 run.py --reload
 ```
 
 Open http://localhost:8000.
+
+Use `run.py`, not `uvicorn` directly. It validates your key **before** binding
+the port. uvicorn binds first and runs startup checks second, so a bad key
+crashes the worker after the socket is taken — and under `--reload` the parent
+survives holding it. Your next attempt then fails with `[Errno 48] Address
+already in use`, an error that says nothing about the key that actually caused
+it. `run.py` refuses earlier, so that state is unreachable.
+
+`python3 -m uvicorn app.main:app` still works if you prefer it; you just get
+the worse failure mode.
 
 ## About the key
 
@@ -61,12 +71,15 @@ git check-ignore -v .env    # should print the matching .gitignore rule
 ## Tests
 
 ```bash
-pytest -q     # 22 tests, no network, no token spend
+pytest -q     # 27 tests, no network, no token spend
 ```
 
-They cover arXiv id parsing across every URL form, the admin-key refusal, the
-"exactly one input" rule, and that `/health` reports a key is configured without
-echoing any part of it.
+They cover arXiv id parsing across every URL form, each credential failure mode
+as a *distinct* message, the "exactly one input" rule, the pre-bind port check,
+and that `/health` reports a key is configured without echoing any part of it.
+
+One test asserts a malformed key is never echoed back in full — an error message
+is a place secrets leak.
 
 ## API
 
@@ -97,6 +110,19 @@ its test file routinely exceeds the non-streaming ceiling, and a truncated
 implementation is worse than a slow one.
 
 Override with `CLAUDE_MODEL` and `CLAUDE_EFFORT` in `.env`.
+
+## When it will not start
+
+`run.py` names the specific problem instead of a generic failure:
+
+| What is wrong | What you get |
+|---|---|
+| No `.env` at all | tells you to copy `.env.example` |
+| `.env` exists, key still `REPLACE_ME` | says the placeholder is still there, quotes the line |
+| `ANTHROPIC_API_KEY=` empty | says empty, not "missing file" |
+| Admin key (`sk-ant-admin…`) | refuses, and explains why that key is worse to leak |
+| Truncated or quoted key | reports the length and prefix, never the value |
+| Port already taken | gives the `lsof` line, the `pkill` line, and a different port |
 
 ## Limits
 
