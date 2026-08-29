@@ -35,6 +35,15 @@ class ArxivError(Exception):
     """Raised when an id cannot be parsed or the paper cannot be fetched."""
 
 
+class ArxivUnavailable(ArxivError):
+    """arXiv could not be reached — an upstream problem, not a bad request.
+
+    Separate from ArxivError so the caller can answer 503 (try again) rather
+    than 400 (your input was wrong). Collapsing the two tells the user to fix
+    an id that was never the problem.
+    """
+
+
 @dataclass(frozen=True)
 class Paper:
     arxiv_id: str
@@ -78,8 +87,21 @@ def _text(entry: ET.Element, tag: str) -> str:
 async def fetch_paper(value: str, *, timeout: float = 20.0) -> Paper:
     """Fetch one paper's metadata from the arXiv API."""
     arxiv_id = parse_arxiv_id(value)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.get(ARXIV_API, params={"id_list": arxiv_id, "max_results": 1})
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.get(
+                ARXIV_API, params={"id_list": arxiv_id, "max_results": 1}
+            )
+    except httpx.TimeoutException as exc:
+        raise ArxivUnavailable(
+            f"arXiv did not respond within {timeout:g}s. It may be slow or down — "
+            "try again shortly, or paste the abstract directly."
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise ArxivUnavailable(
+            "Could not reach arXiv — check your network connection. "
+            "You can paste the abstract directly instead."
+        ) from exc
     if resp.status_code != 200:
         raise ArxivError(f"arXiv returned HTTP {resp.status_code} for {arxiv_id}")
 

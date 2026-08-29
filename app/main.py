@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from .arxiv import ArxivError, fetch_paper
+from .arxiv import ArxivError, ArxivUnavailable, fetch_paper
 from .claude import extract
 from .config import Settings, get_settings
 from .schema import ExtractRequest, ExtractResponse, Source
@@ -78,6 +78,10 @@ async def api_extract(req: ExtractRequest,
     if req.arxiv_url:
         try:
             paper = await fetch_paper(req.arxiv_url)
+        except ArxivUnavailable as exc:
+            # Upstream is down — the request was fine. Must be checked before
+            # ArxivError, since it is a subclass.
+            raise HTTPException(503, str(exc)) from exc
         except ArxivError as exc:
             raise HTTPException(400, str(exc)) from exc
         context, grounded = paper.as_prompt_context(), True
